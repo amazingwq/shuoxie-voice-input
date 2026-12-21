@@ -1,0 +1,19 @@
+{
+  "name": "shuoxie",
+  "productName": "ShuoXie",
+  "version": "0.5.0",
+  "description": "说写：按一下快捷键说话，自动转成整理好的文字并输入到光标处（macOS）",
+  "license": "MIT",
+  "main": "src/main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "build:helper": "bash scripts/build-helper.sh",
+    "build:icons": "bash scripts/build-icons.sh",
+    "package": "bash scripts/package.sh"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.1",
+    "electron": "45.8.1"
+  }
+}

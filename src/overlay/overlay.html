@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' wss: ws:" />
+    <title>说写</title>
+    <link rel="stylesheet" href="overlay.css" />
+  </head>
+  <body>
+    <div class="pill" id="pill" data-state="hidden">
+      <div class="lead">
+        <div class="bars" id="bars">
+          <span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+        </div>
+        <div class="spinner"></div>
+        <div class="glyph glyph-ok">✓</div>
+        <div class="glyph glyph-info">i</div>
+        <div class="glyph glyph-warn">!</div>
+      </div>
+      <div class="text">
+        <div class="title" id="title"></div>
+        <div class="sub" id="sub"></div>
+      </div>
+      <div class="timer" id="timer"></div>
+    </div>
+    <script src="realtime.js"></script>
+    <script src="overlay.js"></script>
+  </body>
+</html>

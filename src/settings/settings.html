@@ -1,0 +1,427 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:"
+    />
+    <title>说写</title>
+    <link rel="stylesheet" href="settings.css" />
+  </head>
+  <body>
+    <aside class="sidebar">
+      <div class="drag-strip"></div>
+      <div class="brand">
+        <div class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+        <div>
+          <div class="brand-name">说写</div>
+          <div class="brand-sub">说话，就是打字</div>
+        </div>
+      </div>
+      <nav id="nav">
+        <button class="nav-item active" data-page="start">开始使用</button>
+        <button class="nav-item" data-page="model">识别与编排</button>
+        <button class="nav-item" data-page="input">快捷键与录音</button>
+        <button class="nav-item" data-page="dict">个人词典</button>
+        <button class="nav-item" data-page="history">历史记录</button>
+      </nav>
+      <div class="sidebar-foot">
+        <div class="status-dot" id="footDot"></div>
+        <div id="footText">正在检查…</div>
+      </div>
+    </aside>
+
+    <main>
+      <div class="drag-strip"></div>
+
+      <!-- ============================== 开始使用 ============================== -->
+      <section class="page active" id="page-start">
+        <h1>开始使用</h1>
+        <p class="lead" id="startLead"></p>
+
+        <div class="card">
+          <div class="step" id="stepMic">
+            <div class="step-num">1</div>
+            <div class="step-body">
+              <div class="row-title">允许使用麦克风</div>
+              <div class="row-desc">用来录下你说的话。</div>
+            </div>
+            <div class="step-action">
+              <span class="badge" id="badgeMic"></span>
+              <button class="btn" id="btnMic">去授权</button>
+            </div>
+          </div>
+          <div class="step" id="stepAx">
+            <div class="step-num">2</div>
+            <div class="step-body">
+              <div class="row-title">打开「辅助功能」权限</div>
+              <div class="row-desc">
+                用来监听快捷键，并把文字粘贴到光标处。点右边的按钮后，在系统设置的列表里把「说写」的开关打开。
+              </div>
+            </div>
+            <div class="step-action">
+              <span class="badge" id="badgeAx"></span>
+              <button class="btn" id="btnAx">去打开</button>
+            </div>
+          </div>
+          <div class="step step-wide" id="stepKey">
+            <div class="step-num">3</div>
+            <div class="step-body">
+              <div class="row-title">填入 OpenAI API Key</div>
+              <div class="row-desc">
+                在 platform.openai.com 的 API keys 页面创建，以 sk- 开头。Key 只保存在这台电脑的系统钥匙串里。
+              </div>
+              <div class="row-desc migration-hint" id="keyMigrationHint" hidden>
+                系统弹出了钥匙串确认窗口：请输入电脑的登录密码，并点「始终允许」。这是更新后的一次性确认，之后不会再出现。
+              </div>
+              <div class="inline-field">
+                <input type="password" class="apikey-input" placeholder="sk-..." autocomplete="off" spellcheck="false" />
+                <button class="btn btn-primary apikey-save">保存并测试</button>
+              </div>
+              <div class="test-result" data-test-output></div>
+            </div>
+            <div class="step-action">
+              <span class="badge" id="badgeKey"></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>试一试</h2>
+          <p class="hint" id="tryHint"></p>
+          <textarea id="tryBox" rows="5" placeholder="文字会出现在这里…"></textarea>
+        </div>
+
+        <div class="card">
+          <h2>怎么用</h2>
+          <div class="tips">
+            <div class="tip">
+              <div class="tip-title" id="tip1Title"></div>
+              <div class="tip-desc" id="tip1Desc"></div>
+            </div>
+            <div class="tip">
+              <div class="tip-title" id="tip2Title"></div>
+              <div class="tip-desc" id="tip2Desc"></div>
+            </div>
+            <div class="tip">
+              <div class="tip-title">Esc 取消</div>
+              <div class="tip-desc">录音或处理过程中按 Esc，这次就作废，什么都不会输入。</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================== 识别与编排 ============================== -->
+      <section class="page" id="page-model">
+        <h1>识别与编排</h1>
+        <p class="lead">先把语音转成文字，再由大模型整理：去口头禅、处理改口、加标点、分段和列表。</p>
+
+        <div class="card">
+          <h2>OpenAI 账号</h2>
+          <div class="row">
+            <div class="row-text">
+              <div class="row-title">API Key</div>
+              <div class="row-desc" id="keyHint">尚未填写</div>
+            </div>
+            <div class="row-control wide">
+              <input type="password" class="apikey-input" placeholder="填入新的 Key 可替换" autocomplete="off" spellcheck="false" />
+              <button class="btn apikey-save">保存</button>
+            </div>
+          </div>
+          <div class="row">
+            <div class="row-text">
+              <div class="row-title">接口地址</div>
+              <div class="row-desc">一般不用改。如果你用的是中转服务，把它提供的地址填在这里。</div>
+            </div>
+            <div class="row-control wide">
+              <input type="text" data-key="apiBaseUrl" spellcheck="false" />
+            </div>
+          </div>
+          <div class="row">
+            <div class="row-text">
+              <div class="row-title">测试连接</div>
+              <div class="row-desc">检查 Key、识别模型和整理模型是否都能正常使用（会产生极少量费用）。</div>
+            </div>
+            <div class="row-control">
+              <button class="btn" id="btnTest">开始测试</button>
+            </div>
+          </div>
+          <div class="test-result padded" data-test-output></div>
+        </div>
+
+        <div class="card">
+          <h2>语音识别</h2>
+          <div class="row">
+            <div class="row-text">
+              <div class="row-title">识别模型</div>
+              <div class="row-desc">gpt-transcribe 是 OpenAI 目前推荐的高准确度模型。</div>
+            </div>
+            <div class="row-control">
+              <input type="text" data-key="sttModel" list="sttModels" spellcheck="false" />
+              <datalist id="sttModels">
+                <option value="gpt-transcribe"></option>
+              </datalist>
+            </div>
+          </div>
+          <div class="row">
+            <div class="row-text">
+              <div class="row-title">边说边识别</div>
+              <div class="row-desc">说话的同时就把声音传给服务器，说得越长省得越多（10 秒以上的话能少等 2 秒以上）。识别模型不变，准确度不受影响；连接不上时自动改用「说完再上传」。</div>
+            </div>
+            <div class="row-control">
+              <label class="switch"><input type="checkbox" data-key="streaming" /><span></span></label>
+            </div>
+          </div>
+          <div class="row">
+            <div class="row-text">
+              <div class="row-title">我说的语言</div>
+              <div class="row-desc">告诉模型会听到什么语言，能明显提高准确率。</div>
+            </div>
+            <div class="row-control">
+              <select data-key="languageMode">
+                <option value="zh-en">中文，夹杂英文术语</option>
+                <option value="zh">只说中文</option>
+                <option value="en">只说英文</option>
+                <option value="auto">自动判断</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>智能编排</h2>
+          <div class="row">
+            <div class="row-text">
+              <div class="row-title">开启智能编排</div>
+              <div class="row-desc">关闭后直接输入识别出的原始文字，速度更快，但不会去口头禅和排版。</div>
+            </div>
+            <div class="row-control">
+              <label class="switch"><input type="checkbox" data-key="polishEnabled" /><span></span></label>
+            </div>
+          </div>
+          <div class="row">
+            <div class="row-text">
+              <div class="row-title">短句直接输入</div>
+              <div class="row-desc">一两句话、没有改口和列举时，识别完直接输入，不再多发一次请求去整理，速度快一倍左右。</div>
+            </div>
+            <div class="row-control">
+              <label class="switch"><input type="checkbox" data-key="skipShortPolish" /><span></span></label>
+            </div>
+          </div>
+          <div class="row">
+            <div class="row-text">
+              <div class="row-title">整理力度</div>
+              <div class="row-desc" id="levelDesc"></div>
+            </div>
+            <div class="row-control">
+              <div class="segmented" data-key="polishLevel">
+                <button data-value="light">轻度</button>
+                <button data-value="standard">标准</button>
+                <button data-value="deep">深度</button>
+              </div>
+            </div>
+          </div>
+          <div class="row">
+            <div class="row-text">
+              <div class="row-title">整理模型</div>
+              <div class="row-desc">负责整理文字的大模型。越小的模型越快；觉得整理得不够好时可以换更强的。</div>
+            </div>
+            <div class="row-control">
+              <input type="text" data-key="polishModel" list="polishModels" spellcheck="false" />
+              <datalist id="polishModels">
+                <option value="gpt-6-luna"></option>
+                <option value="gpt-6.1-terra"></option>
+                <option value="gpt-5.6-luna"></option>
+                <option value="gpt-5.4-mini"></option>
+              </datalist>
+            </div>
+          </div>
+          <div class="row">
+            <div class="row-text">
+              <div class="row-title">中英文之间加空格</div>
+              <div class="row-desc">例如「这个 PRD 里有 3 个问题」。关闭则写成「这个PRD里有3个问题」。</div>
+            </div>
+            <div class="row-control">
+              <label class="switch"><input type="checkbox" data-key="cjkSpacing" /><span></span></label>
+            </div>
+          </div>
+          <div class="row">
+            <div class="row-text">
+              <div class="row-title">根据当前应用调整语气</div>
+              <div class="row-desc">聊天软件里更口语简短，邮件和文档里更完整规范。</div>
+            </div>
+            <div class="row-control">
+              <label class="switch"><input type="checkbox" data-key="appAware" /><span></span></label>
+            </div>
+          </div>
+          <div class="row row-stack">
+            <div class="row-text">
+              <div class="row-title">额外要求（可选）</div>
+              <div class="row-desc">用大白话告诉它你的习惯，例如「句末不要句号」「列表一律用短横线」「称呼对方时用“您”」。</div>
+            </div>
+            <textarea data-key="customInstructions" rows="3" placeholder="留空表示没有额外要求"></textarea>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>试一下整理效果</h2>
+          <p class="hint">不用说话，直接粘贴或输入一段口语化的文字，看看整理后的样子。</p>
+          <textarea id="previewInput" rows="3">嗯那个就是这次需求主要有三个点啊第一个是首页要改版第二个是 swap 流程要优化然后第三个不对第三个先不做了</textarea>
+          <div class="preview-actions">
+            <button class="btn" id="btnPreview">整理一下</button>
+            <span class="hint" id="previewMeta"></span>
+          </div>
+          <div class="preview-output" id="previewOutput" hidden></div>
+        </div>
+      </section>
+
+      <!-- ============================== 快捷键与录音 ============================== -->
+      <section class="page" id="page-input">
+        <h1>快捷键与录音</h1>
+        <p class="lead">选择用哪个键来触发录音，以及录音时的一些细节。</p>
+
+        <div class="card">
+          <div class="row">
+            <div class="row-text">
+              <div class="row-title">触发键</div>
+              <div class="row-desc" id="triggerDesc"></div>
+            </div>
+            <div class="row-control">
+              <select data-key="triggerKey">
+                <option value="rightOption">右 Option</option>
+                <option value="rightCommand">右 Command</option>
+                <option value="fn">Fn（地球仪键）</option>
+                <option value="rightControl">右 Control（外接键盘）</option>
+              </select>
+            </div>
+          </div>
+          <div class="row">
+            <div class="row-text">
+              <div class="row-title">触发方式</div>
+              <div class="row-desc" id="modeDesc"></div>
+            </div>
+            <div class="row-control">
+              <div class="segmented" data-key="triggerMode">
+                <button data-value="toggle">点一下</button>
+                <button data-value="hold">按住</button>
+              </div>
+            </div>
+          </div>
+          <div class="row">
+            <div class="row-text">
+              <div class="row-title">麦克风</div>
+              <div class="row-desc">默认跟随系统。戴耳机时如果识别不准，可以改成电脑自带的麦克风。</div>
+            </div>
+            <div class="row-control">
+              <select id="micSelect"></select>
+            </div>
+          </div>
+          <div class="row">
+            <div class="row-text">
+              <div class="row-title">提示音</div>
+              <div class="row-desc">开始和结束录音时各响一声，让你知道什么时候可以开口。</div>
+            </div>
+            <div class="row-control">
+              <label class="switch"><input type="checkbox" data-key="sound" /><span></span></label>
+            </div>
+          </div>
+          <div class="row">
+            <div class="row-text">
+              <div class="row-title">录音时让电脑静音</div>
+              <div class="row-desc">录音期间暂时关掉电脑的声音，结束后自动恢复。音乐、视频不会暂停，只是听不到；这样麦克风不会把它们录进去，识别更准。</div>
+            </div>
+            <div class="row-control">
+              <label class="switch"><input type="checkbox" data-key="duckAudio" /><span></span></label>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="row">
+            <div class="row-text">
+              <div class="row-title">输入后恢复剪贴板</div>
+              <div class="row-desc">文字是通过「粘贴」输入的。开启后，粘贴完成会把你原来复制的内容放回剪贴板。</div>
+            </div>
+            <div class="row-control">
+              <label class="switch"><input type="checkbox" data-key="restoreClipboard" /><span></span></label>
+            </div>
+          </div>
+          <div class="row">
+            <div class="row-text">
+              <div class="row-title">开机自动启动</div>
+              <div class="row-desc">登录电脑后自动在后台运行，随时可用。</div>
+            </div>
+            <div class="row-control">
+              <label class="switch"><input type="checkbox" data-key="launchAtLogin" /><span></span></label>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================== 个人词典 ============================== -->
+      <section class="page" id="page-dict">
+        <h1>个人词典</h1>
+        <p class="lead">把经常说、但容易被听错的词加进来：人名、产品名、项目代号、英文术语。识别和整理两个环节都会参考它。</p>
+
+        <div class="card">
+          <h2>词条</h2>
+          <div class="inline-field">
+            <input type="text" id="termInput" placeholder="输入词条后按回车；可以一次粘贴多个，用逗号或换行分隔" spellcheck="false" />
+            <button class="btn btn-primary" id="btnAddTerm">添加</button>
+          </div>
+          <div class="chips" id="chips"></div>
+          <div class="hint" id="dictCount"></div>
+        </div>
+
+        <div class="card">
+          <div class="row">
+            <div class="row-text">
+              <div class="row-title">自动学习</div>
+              <div class="row-desc">
+                文字输入之后，如果你把某个被听错的词改对了，说写会自动把正确写法加进词典，下次优先按它来。只改标点、换说法、补内容不会被记录。部分应用的输入框读不到，在那些应用里不会学习。
+              </div>
+            </div>
+            <div class="row-control">
+              <label class="switch"><input type="checkbox" data-key="autoLearn" /><span></span></label>
+            </div>
+          </div>
+          <div class="learned" id="learnedBox" hidden>
+            <div class="hint">学到的纠正（左边是听错的写法，右边是正确写法）：</div>
+            <div class="chips" id="learnedChips"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>我的背景（可选）</h2>
+          <p class="hint">一两句话说明你的工作和常聊的话题，帮助模型在听不清时猜对词。</p>
+          <textarea data-key="background" rows="3" placeholder="例如：我是互联网产品经理，常聊 PRD、需求评审、埋点、A/B 测试。"></textarea>
+        </div>
+      </section>
+
+      <!-- ============================== 历史记录 ============================== -->
+      <section class="page" id="page-history">
+        <h1>历史记录</h1>
+        <p class="lead">最近 200 条口述结果，只保存在这台电脑上。输入失败或想找回之前说的话时，可以在这里复制。</p>
+
+        <div class="card">
+          <div class="row">
+            <div class="row-text">
+              <div class="row-title">保存历史记录</div>
+              <div class="row-desc">关闭后不再记录新的口述内容。</div>
+            </div>
+            <div class="row-control">
+              <label class="switch"><input type="checkbox" data-key="historyEnabled" /><span></span></label>
+              <button class="btn btn-danger" id="btnClearHistory">清空</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="historyList" class="history-list"></div>
+      </section>
+    </main>
+
+    <div class="toast" id="toast"></div>
+    <script src="settings.js"></script>
+  </body>
+</html>

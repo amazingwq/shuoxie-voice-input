@@ -1,0 +1,17 @@
+# 依赖和构建产物
+node_modules/
+dist/
+build/
+native/bin/
+
+# 安装包（太大，放在 GitHub Releases 里）
+release/*.dmg
+release/.stage/
+
+# 本机签名证书和私钥：绝对不能公开
+.signing/
+
+# 系统和编辑器文件
+.DS_Store
+.claude/
+*.log

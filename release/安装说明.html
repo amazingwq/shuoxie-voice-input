@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>说写 · 安装说明</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #f5f5f7;
+        --panel: #ffffff;
+        --text: #1d1d1f;
+        --muted: #6b6b70;
+        --line: rgba(0, 0, 0, 0.09);
+        --accent: #5856d6;
+        --accent-weak: rgba(88, 86, 214, 0.1);
+        --warn: #b45309;
+        --warn-weak: rgba(180, 83, 9, 0.1);
+        --code: #f1f1f4;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #1c1c1e;
+          --panel: #29292c;
+          --text: #f5f5f7;
+          --muted: #a0a0a6;
+          --line: rgba(255, 255, 255, 0.1);
+          --accent: #8583f2;
+          --accent-weak: rgba(133, 131, 242, 0.18);
+          --warn: #f5a34a;
+          --warn-weak: rgba(245, 163, 74, 0.14);
+          --code: #1e1e21;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font: 15px/1.7 -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Helvetica Neue', sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      main {
+        max-width: 720px;
+        margin: 0 auto;
+        padding: 40px 24px 64px;
+      }
+      header {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        margin-bottom: 8px;
+      }
+      .logo {
+        width: 48px;
+        height: 48px;
+        border-radius: 12px;
+        background: linear-gradient(160deg, #7a78f0, #4b49c9);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 3.5px;
+        flex: none;
+      }
+      .logo i {
+        width: 4px;
+        border-radius: 2px;
+        background: #fff;
+      }
+      .logo i:nth-child(1),
+      .logo i:nth-child(5) {
+        height: 10px;
+      }
+      .logo i:nth-child(2),
+      .logo i:nth-child(4) {
+        height: 18px;
+      }
+      .logo i:nth-child(3) {
+        height: 27px;
+      }
+      h1 {
+        margin: 0;
+        font-size: 26px;
+        letter-spacing: -0.3px;
+      }
+      .tagline {
+        margin: 0 0 28px;
+        color: var(--muted);
+      }
+      h2 {
+        margin: 34px 0 12px;
+        font-size: 18px;
+      }
+      section {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 18px 22px;
+        margin-bottom: 14px;
+      }
+      section h3 {
+        margin: 0 0 6px;
+        font-size: 15.5px;
+      }
+      p {
+        margin: 6px 0;
+      }
+      ol,
+      ul {
+        margin: 6px 0;
+        padding-left: 22px;
+      }
+      li {
+        margin: 5px 0;
+      }
+      .num {
+        display: inline-flex;
+        width: 24px;
+        height: 24px;
+        border-radius: 50%;
+        align-items: center;
+        justify-content: center;
+        font-size: 13px;
+        font-weight: 650;
+        background: var(--accent-weak);
+        color: var(--accent);
+        margin-right: 8px;
+      }
+      .note {
+        background: var(--warn-weak);
+        color: var(--warn);
+        border-radius: 9px;
+        padding: 10px 14px;
+        margin: 10px 0 2px;
+        font-size: 14px;
+      }
+      kbd {
+        display: inline-block;
+        padding: 0 7px;
+        border-radius: 5px;
+        border: 1px solid var(--line);
+        background: var(--code);
+        font: 600 13px/1.6 -apple-system, 'PingFang SC', sans-serif;
+        white-space: nowrap;
+      }
+      code {
+        display: block;
+        background: var(--code);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 10px 12px;
+        margin: 8px 0;
+        font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+        overflow-x: auto;
+        white-space: pre;
+        user-select: all;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        margin: 6px 0;
+        font-size: 14.5px;
+      }
+      th,
+      td {
+        text-align: left;
+        padding: 8px 10px;
+        border-top: 1px solid var(--line);
+        vertical-align: top;
+      }
+      tr:first-child th,
+      tr:first-child td {
+        border-top: 0;
+      }
+      th {
+        white-space: nowrap;
+        font-weight: 600;
+        width: 38%;
+      }
+      .muted {
+        color: var(--muted);
+        font-size: 14px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+        <h1>说写 · 安装说明</h1>
+      </header>
+      <p class="tagline">按一下快捷键开始说话，说完再按一下，文字自动整理好并输入到光标所在的位置。任何应用里都能用。</p>
+
+      <h2>开始之前，确认三件事</h2>
+      <section>
+        <table>
+          <tr>
+            <th>电脑</th>
+            <td>
+              系统 macOS 13 或更新。安装包分两种，要和电脑的芯片对上，装错了打不开：文件名带「Apple芯片」的给 M1 及以后的 Mac，带「Intel芯片」的给
+              Intel 芯片的 Mac。点屏幕左上角的苹果图标 →「关于本机」可以看到芯片和系统版本。
+            </td>
+          </tr>
+          <tr>
+            <th>网络</th>
+            <td>能访问 OpenAI。说写会自动使用系统里设置的代理。</td>
+          </tr>
+          <tr>
+            <th>OpenAI API Key</th>
+            <td>
+              需要你自己的。到 platform.openai.com 登录，在 API keys 页面新建一个（以 sk- 开头，只显示一次，记得复制保存），账户里要有余额。注意：ChatGPT 的会员订阅不等于 API Key。
+            </td>
+          </tr>
+        </table>
+      </section>
+
+      <h2>安装</h2>
+      <section>
+        <h3><span class="num">1</span>把「说写」拖进「应用程序」</h3>
+        <p>在打开的安装包窗口里，把「说写」图标拖到旁边的「应用程序」文件夹上。</p>
+      </section>
+
+      <section>
+        <h3><span class="num">2</span>第一次打开：让系统放行</h3>
+        <p>这是同事自己做的内部小工具，没有经过 Apple 的开发者认证，所以第一次打开时系统会拦一下。这一步只需要做一次。</p>
+        <ol>
+          <li>到「应用程序」里双击「说写」。系统会提示无法验证这个应用，点「完成」。<strong>不要点「移到废纸篓」。</strong></li>
+          <li>打开「系统设置 → 隐私与安全性」，往下滚到「安全性」一栏，会看到一行关于「说写」被阻止的提示，点旁边的「仍要打开」。</li>
+          <li>在弹出的窗口里再点一次「仍要打开」，输入电脑密码或按指纹确认。</li>
+        </ol>
+        <p class="muted">如果找不到「仍要打开」，也可以打开「终端」应用，粘贴下面这行并回车，然后再双击「说写」：</p>
+        <code>xattr -dr com.apple.quarantine /Applications/说写.app</code>
+      </section>
+
+      <section>
+        <h3><span class="num">3</span>按窗口里的三步完成设置</h3>
+        <p>说写打开后会显示「开始使用」页面，照着做完三步：</p>
+        <ol>
+          <li><strong>允许使用麦克风</strong>：点「去授权」，在系统弹窗里选「允许」。</li>
+          <li><strong>打开「辅助功能」权限</strong>：点「去打开」，在系统设置的列表里把「说写」的开关打开。说写靠它监听快捷键，并把文字粘贴到光标处。</li>
+          <li><strong>填入 OpenAI API Key</strong>：粘贴后点「保存并测试」，三行都显示 ✓ 就可以用了。</li>
+        </ol>
+        <p class="muted">设置窗口可以关掉，说写会留在屏幕右上角的菜单栏里（五根竖条的图标）。</p>
+      </section>
+
+      <h2>怎么用</h2>
+      <section>
+        <table>
+          <tr>
+            <th>按一下 <kbd>右 Option</kbd></th>
+            <td>开始录音。听到提示音就可以说了，不用一直按着。</td>
+          </tr>
+          <tr>
+            <th>说完再按一下</th>
+            <td>结束录音，一两秒后文字出现在光标处。</td>
+          </tr>
+          <tr>
+            <th>按 <kbd>Esc</kbd></th>
+            <td>取消这一次，什么都不输入。</td>
+          </tr>
+        </table>
+        <p class="muted">录音期间电脑会暂时静音（音乐不会暂停，只是听不到），结束后自动恢复。触发键、是否静音等都可以在设置里改：点菜单栏图标 → 打开设置。</p>
+      </section>
+
+      <h2>让它更准的办法</h2>
+      <section>
+        <ul>
+          <li><strong>改对了就会记住</strong>：文字输入后，如果你把某个被听错的词改对，说写会自动把它加进词典，下次就不容易再错。部分应用（比如飞书）读不到输入框，在那里不会学习。</li>
+          <li><strong>个人词典</strong>：把你常说、但容易被听错的词加进去，比如人名、产品名、项目代号、英文术语。这是效果最明显的办法。</li>
+          <li><strong>我的背景</strong>：在词典页面用一两句话写明你的工作和常聊的话题。</li>
+        </ul>
+      </section>
+
+      <h2>费用和隐私</h2>
+      <section>
+        <ul>
+          <li>录音会发送给 OpenAI 做识别和整理，费用从你自己的 OpenAI 账户里扣。按 2026 年 12 月的价格估算，每说一千字大约两毛钱人民币。</li>
+          <li>API Key 保存在你这台电脑的系统钥匙串里，历史记录也只保存在本机。</li>
+          <li>不要把自己的 API Key 发给别人。</li>
+        </ul>
+      </section>
+
+      <h2>常见问题</h2>
+      <section>
+        <h3>按了没反应</h3>
+        <p>点菜单栏的说写图标，第一行会显示当前状态，按提示补上缺的权限或 Key。</p>
+      </section>
+      <section>
+        <h3>文字没有出现在光标处</h3>
+        <p>浮窗提示「已复制到剪贴板」时，按 <kbd>⌘V</kbd> 粘贴即可。也可以到设置的「历史记录」里找回。</p>
+      </section>
+      <section>
+        <h3>想把触发键换成 Fn</h3>
+        <p>可以，在「快捷键与录音」里改。如果改成 Fn 之后按了没反应，多半是飞书、微信等应用也在用 Fn，换回右 Option 即可。改完后注意两点：到「系统设置 → 键盘」把「按下 🌐 键时」改成「不执行任何操作」；微信自带的语音输入也用 Fn，建议到微信的设置里把它关掉或换一个键。</p>
+      </section>
+      <section>
+        <h3>收到了新版本</h3>
+        <p>先退出说写（菜单栏图标 → 退出说写），把新版本拖进「应用程序」并选择「替换」。系统可能会再拦一次，按上面第 2 步再放行一次即可。麦克风、辅助功能权限和 API Key 都不用重新设置。</p>
+      </section>
+      <section>
+        <h3>不想用了</h3>
+        <p>退出说写后，把「应用程序」里的「说写」拖进废纸篓。想清理干净的话，再到「钥匙串访问」里删除名为「ShuoXie API Key」的条目。</p>
+      </section>
+    </main>
+  </body>
+</html>
