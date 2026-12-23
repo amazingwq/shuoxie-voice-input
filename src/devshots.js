@@ -50,8 +50,8 @@ module.exports = async function runShots({ dir, app, config, history, openSettin
 
   const overlay = getOverlayWin();
   const states = [
-    ['recording-hold', { state: 'recording', mode: 'hold', key: 'Fn' }],
-    ['recording-toggle', { state: 'recording', mode: 'toggle', key: 'Fn' }],
+    ['recording-hold', { state: 'recording', mode: 'hold', key: '右 Option' }],
+    ['recording-toggle', { state: 'recording', mode: 'toggle', key: '右 Option' }],
     ['transcribing', { state: 'transcribing' }],
     ['polishing', { state: 'polishing' }],
     ['done', { state: 'done' }],

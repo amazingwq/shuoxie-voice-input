@@ -4,6 +4,8 @@ macOS 上的 AI 语音输入工具：按一下快捷键开始说话，说完再�
 
 功能上参考了 [Typeless](https://www.typeless.com)。语音识别和文字整理使用你自己的 OpenAI API Key。
 
+![说写效果示意：左边是原话，右边是输入到光标处的结果](docs/demo.png)
+
 ## 功能
 
 - **语音转文字**：使用 OpenAI 的 `gpt-transcribe`，对「中文夹英文术语」的说话方式做了专门设置。
