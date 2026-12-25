@@ -10,11 +10,12 @@ const { execFileSync, spawnSync } = require('child_process');
 
 const SECURITY = '/usr/bin/security';
 const SERVICE = process.env.SHUOXIE_KEYSTORE_SERVICE || 'ShuoXie API Key';
-const ACCOUNT = 'openai';
+// 每个服务的 Key 各存一条，用账户名区分：openai | doubao（语音识别）| ark（整理文字）
+const DEFAULT_ACCOUNT = 'openai';
 
-function read() {
+function read(account = DEFAULT_ACCOUNT) {
   try {
-    const out = execFileSync(SECURITY, ['find-generic-password', '-a', ACCOUNT, '-s', SERVICE, '-w'], {
+    const out = execFileSync(SECURITY, ['find-generic-password', '-a', account, '-s', SERVICE, '-w'], {
       encoding: 'utf8',
       timeout: 5000,
       stdio: ['ignore', 'pipe', 'ignore'],
@@ -25,37 +26,37 @@ function read() {
   }
 }
 
-function remove() {
+function remove(account = DEFAULT_ACCOUNT) {
   try {
-    spawnSync(SECURITY, ['delete-generic-password', '-a', ACCOUNT, '-s', SERVICE], { timeout: 5000, stdio: 'ignore' });
+    spawnSync(SECURITY, ['delete-generic-password', '-a', account, '-s', SERVICE], { timeout: 5000, stdio: 'ignore' });
   } catch (_) {}
 }
 
-function write(key) {
+function write(key, account = DEFAULT_ACCOUNT) {
   const value = String(key);
-  if (read() === value) return true;
+  if (read(account) === value) return true;
 
   // 已经有旧条目时，先删掉再新建。
   // 不能直接「覆盖」：覆盖时系统会弹窗要求确认修改访问权限，命令会一直卡住等人点。
-  remove();
+  remove(account);
 
   // 优先通过标准输入把命令交给 security，这样 Key 不会出现在进程参数里
   if (/^[A-Za-z0-9_\-.:+/=]+$/.test(value)) {
-    const command = `add-generic-password -a ${ACCOUNT} -s "${SERVICE}" -l "${SERVICE}" -T ${SECURITY} -w "${value}"\n`;
+    const command = `add-generic-password -a ${account} -s "${SERVICE}" -l "${SERVICE}" -T ${SECURITY} -w "${value}"\n`;
     try {
       spawnSync(SECURITY, ['-i'], { input: command, encoding: 'utf8', timeout: 5000 });
     } catch (_) {}
-    if (read() === value) return true;
-    remove();
+    if (read(account) === value) return true;
+    remove(account);
   }
   // 兜底：含特殊字符的 Key 直接作为参数传入
   try {
-    execFileSync(SECURITY, ['add-generic-password', '-a', ACCOUNT, '-s', SERVICE, '-l', SERVICE, '-T', SECURITY, '-w', value], {
+    execFileSync(SECURITY, ['add-generic-password', '-a', account, '-s', SERVICE, '-l', SERVICE, '-T', SECURITY, '-w', value], {
       timeout: 5000,
       stdio: 'ignore',
     });
   } catch (_) {}
-  return read() === value;
+  return read(account) === value;
 }
 
 module.exports = { read, write, remove };

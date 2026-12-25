@@ -69,6 +69,7 @@
             <div class="step-num">3</div>
             <div class="step-body">
               <div class="row-title">填入 OpenAI API Key</div>
+              <div class="row-desc" id="keyStepNote" hidden>你现在用豆包识别，OpenAI 只负责整理文字；不填也能用，只是不会整理。</div>
               <div class="row-desc">
                 在 platform.openai.com 的 API keys 页面创建，以 sk- 开头。Key 只保存在这台电脑的系统钥匙串里。
               </div>
@@ -154,6 +155,30 @@
           <h2>语音识别</h2>
           <div class="row">
             <div class="row-text">
+              <div class="row-title">识别引擎</div>
+              <div class="row-desc" id="engineDesc"></div>
+            </div>
+            <div class="row-control">
+              <div class="segmented" data-key="sttEngine">
+                <button data-value="openai">OpenAI</button>
+                <button data-value="doubao">豆包</button>
+              </div>
+            </div>
+          </div>
+          <div class="row" data-engine="doubao">
+            <div class="row-text">
+              <div class="row-title">豆包 API Key</div>
+              <div class="row-desc" id="doubaoKeyHint">尚未填写</div>
+              <button class="link" id="btnDoubaoConsole">去火山引擎控制台复制 Key</button>
+            </div>
+            <div class="row-control wide">
+              <input type="password" id="doubaoKeyInput" placeholder="粘贴豆包 API Key" autocomplete="off" spellcheck="false" />
+              <button class="btn" id="btnDoubaoSave">保存并测试</button>
+            </div>
+          </div>
+          <div class="test-result padded" id="doubaoTest" data-engine="doubao"></div>
+          <div class="row" data-engine="openai">
+            <div class="row-text">
               <div class="row-title">识别模型</div>
               <div class="row-desc">gpt-transcribe 是 OpenAI 目前推荐的高准确度模型。</div>
             </div>
@@ -164,7 +189,7 @@
               </datalist>
             </div>
           </div>
-          <div class="row">
+          <div class="row" data-engine="openai">
             <div class="row-text">
               <div class="row-title">边说边识别</div>
               <div class="row-desc">说话的同时就把声音传给服务器，说得越长省得越多（10 秒以上的话能少等 2 秒以上）。识别模型不变，准确度不受影响；连接不上时自动改用「说完再上传」。</div>
@@ -173,7 +198,7 @@
               <label class="switch"><input type="checkbox" data-key="streaming" /><span></span></label>
             </div>
           </div>
-          <div class="row">
+          <div class="row" data-engine="openai">
             <div class="row-text">
               <div class="row-title">我说的语言</div>
               <div class="row-desc">告诉模型会听到什么语言，能明显提高准确率。</div>
@@ -203,7 +228,7 @@
           <div class="row">
             <div class="row-text">
               <div class="row-title">短句直接输入</div>
-              <div class="row-desc">一两句话、没有改口和列举时，识别完直接输入，不再多发一次请求去整理，速度快一倍左右。</div>
+              <div class="row-desc">没有口头禅、改口和列举的句子，识别完直接输入，不再多发一次请求去整理，速度快一倍左右。40 字以内有效；用豆包识别时放宽到 80 字（「深度」整理除外）。</div>
             </div>
             <div class="row-control">
               <label class="switch"><input type="checkbox" data-key="skipShortPolish" /><span></span></label>
@@ -223,6 +248,44 @@
             </div>
           </div>
           <div class="row">
+            <div class="row-text">
+              <div class="row-title">整理引擎</div>
+              <div class="row-desc" id="polishEngineDesc"></div>
+            </div>
+            <div class="row-control">
+              <div class="segmented" data-key="polishEngine">
+                <button data-value="openai">OpenAI</button>
+                <button data-value="doubao">豆包</button>
+              </div>
+            </div>
+          </div>
+          <div class="row" data-polish-engine="doubao">
+            <div class="row-text">
+              <div class="row-title">火山方舟 API Key</div>
+              <div class="row-desc" id="arkKeyHint">尚未填写</div>
+              <button class="link" id="btnArkConsole">去火山方舟控制台创建 Key</button>
+            </div>
+            <div class="row-control wide">
+              <input type="password" id="arkKeyInput" placeholder="粘贴火山方舟 API Key" autocomplete="off" spellcheck="false" />
+              <button class="btn" id="btnArkSave">保存并测试</button>
+            </div>
+          </div>
+          <div class="test-result padded" id="arkTest" data-polish-engine="doubao"></div>
+          <div class="row" data-polish-engine="doubao">
+            <div class="row-text">
+              <div class="row-title">豆包模型</div>
+              <div class="row-desc">推荐 2.2-turbo，改错字最准。2.0-mini 更便宜，但容易把词改错。</div>
+            </div>
+            <div class="row-control wide">
+              <input type="text" data-key="doubaoPolishModel" list="doubaoPolishModels" spellcheck="false" />
+              <datalist id="doubaoPolishModels">
+                <option value="doubao-seed-2-2-turbo-261215"></option>
+                <option value="doubao-seed-2-1-lite-260915"></option>
+                <option value="doubao-seed-2-0-mini-260428"></option>
+              </datalist>
+            </div>
+          </div>
+          <div class="row" data-polish-engine="openai">
             <div class="row-text">
               <div class="row-title">整理模型</div>
               <div class="row-desc">负责整理文字的大模型。越小的模型越快；觉得整理得不够好时可以换更强的。</div>
@@ -394,7 +457,7 @@
 
         <div class="card">
           <h2>我的背景（可选）</h2>
-          <p class="hint">一两句话说明你的工作和常聊的话题，帮助模型在听不清时猜对词。</p>
+          <p class="hint">一两句话说明你的工作和常聊的话题，识别和整理都会参考，行业用语会准很多。</p>
           <textarea data-key="background" rows="3" placeholder="例如：我是互联网产品经理，常聊 PRD、需求评审、埋点、A/B 测试。"></textarea>
         </div>
       </section>

@@ -9,13 +9,23 @@
 // {
 //   "stt":    [ { "file": "long.wav" } ],
 //   "polish": [ { "model": "gpt-6-luna", "effort": "none", "sample": "long" } ],
-//   "samples": { "long": "……" }
+//   "samples": { "long": "……" },
+//   "compare": [ { "file": "a.wav", "ref": "标准答案" } ]   同一段录音让两个识别引擎各跑一遍
 // }
 
 const fs = require('fs');
 const path = require('path');
 const { buildPolishInstructions, buildPolishInput } = require('./prompt');
 const learn = require('./learn');
+
+// 依次执行，但同时最多跑 limit 个
+async function runLimited(items, limit, task) {
+  const queue = items.slice();
+  const worker = async () => {
+    while (queue.length) await task(queue.shift());
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+}
 
 // 从 WAV 文件里取出原始 PCM 数据（要求 24kHz、单声道、16 位）
 function wavToPcm(buffer) {
@@ -29,7 +39,7 @@ function wavToPcm(buffer) {
   throw new Error('WAV 文件里没有找到音频数据');
 }
 
-module.exports = async function runBench({ dir, config, openai, log, runRealtime }) {
+module.exports = async function runBench({ dir, config, openai, ark, log, runRealtime, transcribeRecording }) {
   const cfg = config.load();
   const apiKey = config.getApiKey();
   const plan = JSON.parse(fs.readFileSync(path.join(dir, 'plan.json'), 'utf8'));
@@ -41,6 +51,7 @@ module.exports = async function runBench({ dir, config, openai, log, runRealtime
     polish: [],
     realtime: [],
     judge: [],
+    compare: [],
     errors: [],
     done: false,
   };
@@ -74,9 +85,31 @@ module.exports = async function runBench({ dir, config, openai, log, runRealtime
     save();
   }
 
-  const instructions = buildPolishInstructions({ ...cfg, ...(plan.polishConfig || {}) }, { app: plan.app || '' });
-  out.instructionsLength = instructions.length;
-  for (const item of plan.polish || []) {
+  // 每一项可以用 level 指定整理力度；engine 为 doubao 时走火山方舟，extra 是附加的请求参数
+  const instructionsFor = (item) =>
+    buildPolishInstructions(
+      { ...cfg, ...(plan.polishConfig || {}), ...(item.level ? { polishLevel: item.level } : {}) },
+      { app: plan.app || '' }
+    );
+  out.instructionsLength = instructionsFor({}).length;
+  await runLimited(plan.polish || [], plan.polishParallel || 1, async (item) => {
+    const instructions = instructionsFor(item);
+    if (item.engine === 'doubao') {
+      const entry = { engine: 'doubao', model: item.model, level: item.level || '', sample: item.sample, extra: item.extra };
+      const info = {};
+      const started = Date.now();
+      try {
+        const input = buildPolishInput((plan.samples || {})[item.sample] || item.sample || '');
+        entry.output = await ark.complete({ doubaoPolishModel: item.model }, config.getArkKey(), instructions, input, { info, extra: item.extra });
+        Object.assign(entry, { usage: info.usage, servedTier: info.tier });
+      } catch (error) {
+        entry.error = String(error.message || error).slice(0, 300);
+      }
+      entry.ms = Date.now() - started;
+      out.polish.push(entry);
+      save();
+      return;
+    }
     const body = {
       model: item.model,
       instructions,
@@ -85,7 +118,7 @@ module.exports = async function runBench({ dir, config, openai, log, runRealtime
     };
     if (item.effort) body.reasoning = { effort: item.effort };
     if (item.tier) body.service_tier = item.tier;
-    const entry = { model: item.model, effort: item.effort || '', tier: item.tier || '', sample: item.sample };
+    const entry = { model: item.model, effort: item.effort || '', level: item.level || '', tier: item.tier || '', sample: item.sample };
     const started = Date.now();
     try {
       const json = await openai.rawResponses(openai.baseUrl(cfg), apiKey, body);
@@ -99,7 +132,7 @@ module.exports = async function runBench({ dir, config, openai, log, runRealtime
     }
     out.polish.push(entry);
     save();
-  }
+  });
 
   // 自动学习词典：给出「原来输出的」和「用户改成的」，看模型判断哪些是听错的词
   for (const item of plan.judge || []) {
@@ -165,6 +198,29 @@ module.exports = async function runBench({ dir, config, openai, log, runRealtime
     }
     out.realtime.push(entry);
     save();
+  }
+
+  // 两个识别引擎对比：按真实语速播放同一段录音，和平时说话走的是同一套代码。
+  // ms 是「说完」到「拿到最终文字」的等待时间
+  for (const item of plan.compare || []) {
+    const entry = { file: item.file, ref: item.ref || '', runs: [] };
+    out.compare.push(entry);
+    for (let round = 0; round < (item.rounds || 1); round += 1) {
+      for (const engine of item.engines || plan.engines || ['openai', 'doubao']) {
+        try {
+          const audio = fs.readFileSync(path.join(dir, item.file));
+          const result = await transcribeRecording(engine, audio, {
+            pace: 1,
+            override: { ...(plan.override || {}), ...(item.override || {}) },
+            request: { ...(plan.request || {}), ...(item.request || {}) },
+          });
+          entry.runs.push({ engine, ...result });
+        } catch (error) {
+          entry.runs.push({ engine, ok: false, reason: String(error.message || error) });
+        }
+        save();
+      }
+    }
   }
 
   out.done = true;

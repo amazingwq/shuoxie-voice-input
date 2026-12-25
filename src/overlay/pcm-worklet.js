@@ -1,9 +1,10 @@
-// 运行在音频线程里：把麦克风的声音切成每 100 毫秒一小段的原始数据（24kHz、16 位），交给页面发给服务器。
+// 运行在音频线程里：把麦克风的声音切成一小段一小段的原始数据（16 位），每段多长由页面指定，交给页面发给服务器。
 
 class PcmCapture extends AudioWorkletProcessor {
-  constructor() {
+  constructor(options) {
     super();
-    this.buffer = new Float32Array(2400); // 24000 采样 / 秒 × 0.1 秒
+    const wanted = options && options.processorOptions && options.processorOptions.chunkSamples;
+    this.buffer = new Float32Array(wanted || 2400); // 默认 24000 采样 / 秒 × 0.1 秒
     this.length = 0;
     this.port.onmessage = (event) => {
       if (event.data === 'flush') {

@@ -32,24 +32,30 @@
 
   // ------------------------------------------------------------ 麦克风 → 原始音频数据
 
-  let pcmCtx = null;
-  let workletReady = null;
+  // 两个识别引擎要求的采样率不同（OpenAI 24kHz，豆包 16kHz），各准备一个
+  const pcmContexts = new Map(); // 采样率 → { ctx, ready }
 
-  function preparePcm() {
-    if (pcmCtx) return workletReady;
-    pcmCtx = new AudioContext({ sampleRate: 24000 });
-    workletReady = pcmCtx.audioWorklet.addModule('pcm-worklet.js');
-    workletReady.catch(() => {});
+  function preparePcm(rate) {
+    const existing = pcmContexts.get(rate);
+    if (existing) return existing;
+    const ctx = new AudioContext({ sampleRate: rate });
+    const ready = ctx.audioWorklet.addModule('pcm-worklet.js');
+    ready.catch(() => {});
     // 平时挂起，不占用资源；录音时再唤醒
-    pcmCtx.suspend().catch(() => {});
-    return workletReady;
+    ctx.suspend().catch(() => {});
+    const entry = { ctx, ready };
+    pcmContexts.set(rate, entry);
+    return entry;
   }
 
-  async function startPcmCapture(stream, onChunk) {
-    await preparePcm();
+  async function startPcmCapture(stream, onChunk, { rate = 24000, chunkMs = 100 } = {}) {
+    const { ctx: pcmCtx, ready } = preparePcm(rate);
+    await ready;
     if (pcmCtx.state !== 'running') await pcmCtx.resume();
     const source = pcmCtx.createMediaStreamSource(stream);
-    const node = new AudioWorkletNode(pcmCtx, 'pcm-capture');
+    const node = new AudioWorkletNode(pcmCtx, 'pcm-capture', {
+      processorOptions: { chunkSamples: Math.round((rate * chunkMs) / 1000) },
+    });
     // 接一个音量为 0 的输出，保证音频线程持续处理（不会真的发出声音）
     const sink = pcmCtx.createGain();
     sink.gain.value = 0;
@@ -376,9 +382,11 @@
   }
 
   // 页面一打开就把音频处理模块准备好，第一次录音时不用再等
-  try {
-    preparePcm();
-  } catch (_) {}
+  for (const rate of [24000, 16000]) {
+    try {
+      preparePcm(rate);
+    } catch (_) {}
+  }
 
   window.ShuoxieRealtime = { runBench, pcmToBase64, joinSegments, startPcmCapture, LiveTranscriber };
 })();

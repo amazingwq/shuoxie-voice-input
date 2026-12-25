@@ -61,6 +61,16 @@ const LEVEL_DESC = {
   deep: '在标准的基础上，把口语化的句子润色得更通顺、更书面。',
 };
 
+const ENGINE_DESC = {
+  openai: 'OpenAI 的识别模型。需要能连上 OpenAI 的网络。',
+  doubao: '火山引擎的豆包流式语音识别 2.0，国内直连。录音会发给字节跳动的服务器，按录音时长收费（1 元/小时）；连不上时自动改用 OpenAI。',
+};
+
+const POLISH_ENGINE_DESC = {
+  openai: '用 OpenAI 的大模型整理文字。',
+  doubao: '用火山方舟的豆包大模型整理文字，国内直连。识别出的文字会发给字节跳动的服务器，按用量收费；出错时自动改用 OpenAI。',
+};
+
 async function save(patch, quiet) {
   appState.config = await api.setConfig(patch);
   applyConfig();
@@ -150,6 +160,23 @@ function applyConfig() {
     cfg.triggerKey === 'fn'
       ? '用 Fn 时注意两点：① 到「系统设置 → 键盘」把“按下 🌐 键时”改为“不执行任何操作”，否则会同时切换输入法；② 微信等应用如果也用 Fn 做语音输入，请在那个应用的设置里关掉或换一个键，否则两边会一起被触发。'
       : '用来开始和结束录音的按键。';
+  $('#engineDesc').textContent = ENGINE_DESC[cfg.sttEngine] || '';
+  $$('[data-engine]').forEach((node) => {
+    node.hidden = node.dataset.engine !== cfg.sttEngine;
+  });
+  if (cfg.hasDoubaoKey) $('#doubaoKeyHint').textContent = `已保存：${cfg.doubaoKeyHint}`;
+  else $('#doubaoKeyHint').textContent = cfg.hasApiKey ? '尚未填写。填好之前会继续用 OpenAI 识别。' : '尚未填写';
+  $('#polishEngineDesc').textContent = POLISH_ENGINE_DESC[cfg.polishEngine] || '';
+  $$('[data-polish-engine]').forEach((node) => {
+    node.hidden = node.dataset.polishEngine !== cfg.polishEngine;
+  });
+  if (cfg.hasArkKey) $('#arkKeyHint').textContent = `已保存：${cfg.arkKeyHint}`;
+  else $('#arkKeyHint').textContent = cfg.hasApiKey ? '尚未填写。填好之前会继续用 OpenAI 整理。' : '尚未填写';
+  $('#keyStepNote').hidden = cfg.activeEngine !== 'doubao';
+  $('#keyStepNote').textContent =
+    cfg.activePolishEngine === 'doubao'
+      ? '你现在识别和整理都用豆包，OpenAI 只在豆包出错时备用，可以不填。'
+      : '你现在用豆包识别，OpenAI 只负责整理文字；不填也能用，只是不会整理。';
   $('#keyHint').textContent = cfg.hasApiKey ? `已保存：${cfg.apiKeyHint}` : '尚未填写';
   $('#tryBox').placeholder = `文字会出现在这里…`;
 
@@ -195,7 +222,9 @@ function applyStatus() {
   $('#keyMigrationHint').hidden = !keyPending;
   $('#stepKey').classList.toggle('done', keyOk);
 
-  const missing = [micOk, axOk, keyOk].filter((ok) => !ok).length;
+  // 用豆包识别时，OpenAI Key 不是必填的
+  const sttOk = keyOk || config.activeEngine === 'doubao';
+  const missing = [micOk, axOk, sttOk].filter((ok) => !ok).length;
   $('#footDot').classList.toggle('ok', missing === 0);
   $('#footText').textContent =
     missing === 0
@@ -300,6 +329,76 @@ function bindApiKey() {
     });
   });
   $('#btnTest').addEventListener('click', runTest);
+}
+
+// ---------------------------------------------------------------- 豆包 Key
+
+// 一个「输入框 + 保存并测试」组合：保存 Key，然后真的调用一次看能不能用
+function bindKeyTest({ input, button, output, hasKey, saveKey, test, askFor, pending, success, failure }) {
+  const submit = async () => {
+    if (button.disabled) return;
+    const key = input.value.trim();
+    if (!key && !hasKey()) {
+      toast(askFor);
+      input.focus();
+      return;
+    }
+    button.disabled = true;
+    try {
+      if (key) {
+        appState.config = await saveKey(key);
+        if (appState.config.saveError) {
+          toast(appState.config.saveError);
+          return;
+        }
+        input.value = '';
+        applyAll();
+      }
+      output.replaceChildren(testLine('pending', pending));
+      const result = await test();
+      output.replaceChildren(
+        result.ok ? testLine('ok', success(result)) : testLine('bad', `${failure}：${result.message}`)
+      );
+    } catch (error) {
+      output.replaceChildren(testLine('bad', `测试失败：${(error && error.message) || error}`));
+    } finally {
+      button.disabled = false;
+    }
+  };
+  button.addEventListener('click', submit);
+  input.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') submit();
+  });
+}
+
+function bindDoubao() {
+  bindKeyTest({
+    input: $('#doubaoKeyInput'),
+    button: $('#btnDoubaoSave'),
+    output: $('#doubaoTest'),
+    hasKey: () => appState.config.hasDoubaoKey,
+    saveKey: api.setDoubaoKey,
+    test: api.testDoubao,
+    askFor: '请先粘贴豆包 API Key',
+    pending: '正在测试豆包识别…',
+    success: (result) => `豆包识别可用，用时 ${(result.ms / 1000).toFixed(1)} 秒`,
+    failure: '豆包识别不可用',
+  });
+  $('#btnDoubaoConsole').addEventListener('click', () => api.openDoubaoConsole());
+
+  bindKeyTest({
+    input: $('#arkKeyInput'),
+    button: $('#btnArkSave'),
+    output: $('#arkTest'),
+    hasKey: () => appState.config.hasArkKey,
+    saveKey: api.setArkKey,
+    test: api.testArk,
+    askFor: '请先粘贴火山方舟 API Key',
+    pending: '正在测试豆包整理…',
+    success: (result) => `豆包整理可用，用时 ${(result.ms / 1000).toFixed(1)} 秒，示例输出：“${result.sample}”`,
+    failure: '豆包整理不可用',
+  });
+  $('#btnArkConsole').addEventListener('click', () => api.openArkConsole());
 }
 
 // ---------------------------------------------------------------- 整理效果预览
@@ -500,6 +599,7 @@ async function init() {
   $$('.nav-item').forEach((button) => button.addEventListener('click', () => goto(button.dataset.page)));
   bindConfigControls();
   bindApiKey();
+  bindDoubao();
   bindPreview();
   bindDict();
 

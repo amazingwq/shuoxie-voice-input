@@ -16,7 +16,21 @@ let liveTarget = null;
 // 等实时识别结果的上限：实测 2 秒录音约等 1 秒、41 秒录音约等 1.6 秒，这里留出两倍以上的余量
 function streamFinishTimeout(s) {
   const seconds = s.startedAt ? (performance.now() - s.startedAt) / 1000 : 0;
+  return finishTimeout(s.engine, seconds);
+}
+// 豆包是边说边出结果的，结束时只差最后一点，等待时间和录音长短基本无关
+function finishTimeout(engine, seconds) {
+  if (engine === 'doubao') return 5000;
   return Math.min(10000, 2800 + seconds * 40);
+}
+
+// 两个识别引擎：用法相同，只是要求的声音格式不同
+function engineSpec(engine) {
+  if (engine === 'doubao') {
+    const doubao = window.ShuoxieDoubao;
+    return { Transcriber: doubao.DoubaoTranscriber, rate: doubao.SAMPLE_RATE, chunkMs: doubao.CHUNK_MS };
+  }
+  return { Transcriber: window.ShuoxieRealtime.LiveTranscriber, rate: 24000, chunkMs: 100 };
 }
 let audioCtx = null;
 let timerHandle = null;
@@ -133,20 +147,29 @@ async function finalize(s) {
 
 // ---------------------------------------------------------------- 边说边识别
 
-function startLive(s) {
-  const realtime = window.ShuoxieRealtime;
+// 建立到识别服务器的连接。和打开麦克风同时进行，互不等待
+function openLive(s) {
   try {
-    s.live = new realtime.LiveTranscriber();
+    s.live = new (engineSpec(s.engine).Transcriber)();
   } catch (_) {
     s.live = null;
     return;
   }
   if (s.authFailed) s.live.fail('没有拿到临时密钥');
   else if (s.auth) s.live.connect(s.auth);
-  realtime
-    .startPcmCapture(s.stream, (bytes) => {
-      if (s.live) s.live.push(bytes);
-    })
+}
+
+function startLive(s) {
+  if (!s.live) return;
+  const { rate, chunkMs } = engineSpec(s.engine);
+  window.ShuoxieRealtime
+    .startPcmCapture(
+      s.stream,
+      (bytes) => {
+        if (s.live) s.live.push(bytes);
+      },
+      { rate, chunkMs }
+    )
     .then((pcm) => {
       s.pcm = pcm;
       if (s.cancelled || s.liveFinishing) pcm.stop();
@@ -192,7 +215,46 @@ api.onStreamAuth((auth) => {
   if (s.live) s.live.connect(auth);
 });
 
-async function startSession({ id, micLabel, stream: wantStream }) {
+// 把一段现成的录音完整识别一遍。用于：边说边识别失败后的补救、重试、连接测试、两个引擎的对比测试。
+// pace：按真实语速的几倍发送，1 = 模拟真人说话，0 = 尽快发完
+async function transcribeRecording({ engine, audio, auth, pace = 0 }) {
+  const { Transcriber, rate, chunkMs } = engineSpec(engine);
+  const live = new Transcriber();
+  live.connect(auth);
+  try {
+    const decoded = await new OfflineAudioContext(1, 1, rate).decodeAudioData(audio);
+    const samples = decoded.getChannelData(0);
+    const size = Math.round((rate * chunkMs) / 1000);
+    const startedAt = performance.now();
+    for (let offset = 0, index = 0; offset < samples.length && !live.failed; offset += size, index += 1) {
+      const part = samples.subarray(offset, offset + size);
+      const pcm = new Int16Array(part.length);
+      for (let i = 0; i < part.length; i += 1) {
+        const v = Math.max(-1, Math.min(1, part[i]));
+        pcm[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
+      }
+      live.push(new Uint8Array(pcm.buffer));
+      if (pace > 0) {
+        const wait = startedAt + ((index + 1) * chunkMs) / pace - performance.now();
+        if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+      }
+    }
+    const endedAt = performance.now();
+    // OpenAI 的连接没建好时会直接放弃，这里先等它一下
+    while (!live.ready && !live.failed && performance.now() - endedAt < 5000) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    // 不是按真实语速发送时，服务器要花时间追上进度，多等一会儿
+    const extra = pace === 1 ? 0 : 5000 + decoded.duration * 200;
+    const result = await live.finish(finishTimeout(engine, decoded.duration) + extra);
+    return { ...result, ms: Math.round(performance.now() - endedAt), seconds: Math.round(decoded.duration * 10) / 10 };
+  } catch (error) {
+    live.cancel();
+    return { ok: false, reason: String((error && error.message) || error) };
+  }
+}
+
+async function startSession({ id, micLabel, stream: wantStream, engine, auth }) {
   cancelSession();
   const s = {
     id,
@@ -205,14 +267,18 @@ async function startSession({ id, micLabel, stream: wantStream }) {
     meter: null,
     startedAt: 0,
     wantStream: Boolean(wantStream),
+    engine: engine || 'openai',
     live: null,
     pcm: null,
-    auth: null,
+    auth: auth || null, // 豆包的连接信息直接带过来；OpenAI 的临时密钥稍后由主程序补上
     authFailed: false,
     liveFinishing: false,
   };
   session = s;
-  if (s.wantStream) liveTarget = s;
+  if (s.wantStream) {
+    liveTarget = s;
+    openLive(s);
+  }
 
   try {
     const base = { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: true };
@@ -249,6 +315,7 @@ async function startSession({ id, micLabel, stream: wantStream }) {
     }
   } catch (error) {
     release(s);
+    if (s.live) s.live.cancel();
     if (session === s) session = null;
     if (!s.cancelled) api.recError({ id, message: explain(error) });
   }
@@ -291,6 +358,9 @@ api.onBenchRealtime(async ({ id, params }) => {
     result = { error: String((error && error.message) || error) };
   }
   api.benchRealtimeResult({ id, result });
+});
+api.onTranscribe(async ({ id, params }) => {
+  api.transcribeResult({ id, result: await transcribeRecording(params) });
 });
 api.onRecStop(stopSession);
 api.onRecCancel(cancelSession);

@@ -1,7 +1,7 @@
 {
   "name": "shuoxie",
   "productName": "ShuoXie",
-  "version": "0.5.0",
+  "version": "0.7.1",
   "description": "说写：按一下快捷键说话，自动转成整理好的文字并输入到光标处（macOS）",
   "license": "MIT",
   "main": "src/main.js",

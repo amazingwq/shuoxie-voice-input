@@ -48,6 +48,23 @@ module.exports = async function runShots({ dir, app, config, history, openSettin
     }
   }
 
+  // 切到豆包识别引擎后的样子
+  for (const [name, key] of [['doubao-nokey', ''], ['doubao', '12345678-abcd-4321-abcd-1234567890ab']]) {
+    config.set({ sttEngine: 'doubao' });
+    config.setDoubaoKey(key);
+    config.set({ polishEngine: 'doubao' });
+    config.setArkKey(key);
+    settings.webContents.send('nav:goto', 'model');
+    await wait(1800);
+    await capture(settings, path.join(dir, `settings-model-${name}.png`));
+    await settings.webContents.executeJavaScript("document.getElementById('polishEngineDesc').scrollIntoView({ block: 'center' }); true");
+    await wait(300);
+    await capture(settings, path.join(dir, `settings-model-${name}-polish.png`));
+  }
+  settings.webContents.send('nav:goto', 'start');
+  await wait(600);
+  await capture(settings, path.join(dir, 'settings-start-doubao.png'));
+
   const overlay = getOverlayWin();
   const states = [
     ['recording-hold', { state: 'recording', mode: 'hold', key: '右 Option' }],

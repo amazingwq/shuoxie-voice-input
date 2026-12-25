@@ -23,9 +23,11 @@ const os = require('os');
 const config = require('./config');
 const history = require('./history');
 const openai = require('./openai');
+const doubao = require('./doubao');
+const ark = require('./ark');
 const { Helper } = require('./helper');
 const { log } = require('./log');
-const { shouldSkipPolish, quickTidy } = require('./prompt');
+const { shouldSkipPolish, quickTidy, buildPolishInstructions, buildPolishInput } = require('./prompt');
 const learn = require('./learn');
 
 // 开发自检（自动截图）模式：使用临时数据目录，不碰真实设置
@@ -120,14 +122,13 @@ async function onUserEdit(message) {
   if (edited === watch.lastJudged) return;
   watch.lastJudged = edited;
   const cfg = config.load();
-  const apiKey = config.getApiKey();
-  if (!cfg.autoLearn || !apiKey) return;
+  if (!cfg.autoLearn || !config.activePolishEngine()) return;
   if (!learn.worthJudging(watch.original, edited)) {
     log('learn: edit ignored (not a word replacement)');
     return;
   }
   try {
-    const answer = await openai.complete(cfg, apiKey, learn.buildJudgeInstructions(), learn.buildJudgeInput(watch.original, edited));
+    const { text: answer } = await askModel(cfg, learn.buildJudgeInstructions(), learn.buildJudgeInput(watch.original, edited));
     const found = learn.parseCorrections(answer, watch.original, edited);
     if (!found.length) {
       log('learn: edit judged, nothing to learn');
@@ -150,7 +151,48 @@ async function onUserEdit(message) {
     pushState();
     if (state === 'idle') flashOverlay('notice', `已记住：${Array.from(new Set(added)).join('、')}`, 2600);
   } catch (error) {
-    log('learn: judge failed:', openai.describeError(error));
+    log('learn: judge failed:', friendlyError(error));
+  }
+}
+
+function friendlyError(error) {
+  return (error && error.friendly) || openai.describeError(error);
+}
+
+// 让大模型处理一段文字（整理、判断是不是听错了）。
+// 用设置里选的那家；豆包出错而又填了 OpenAI Key 时，自动换 OpenAI 再做一次。
+async function askModel(cfg, instructions, input, { signal, info } = {}) {
+  let problem = null;
+  if (config.activePolishEngine() === 'doubao') {
+    try {
+      return { text: await ark.complete(cfg, config.getArkKey(), instructions, input, { signal, info }), problem };
+    } catch (error) {
+      if (openai.isAbort(error) || !config.getApiKey()) throw error;
+      log('ark unavailable, used openai instead:', error.message);
+      problem = error;
+    }
+  }
+  return { text: await openai.complete(cfg, config.getApiKey(), instructions, input, { signal, info }), problem };
+}
+
+async function polishText(raw, cfg, ctx, options) {
+  const { text, problem } = await askModel(cfg, buildPolishInstructions(cfg, ctx), buildPolishInput(raw), options);
+  return { text: openai.tidyOutput(text, String(raw).trim()), problem };
+}
+
+// 豆包整理的连接测试：真的整理一小句话
+async function testArk() {
+  const key = config.getArkKey();
+  if (!key) return { ok: false, message: '还没有填写火山方舟 API Key' };
+  const cfg = config.load();
+  const raw = '嗯那个测试一下啊今天天气不错';
+  const started = Date.now();
+  try {
+    const text = await ark.complete(cfg, key, buildPolishInstructions(cfg), buildPolishInput(raw));
+    return { ok: true, ms: Date.now() - started, sample: openai.tidyOutput(text, raw) };
+  } catch (error) {
+    log('ark test failed:', error.message);
+    return { ok: false, message: friendlyError(error) };
   }
 }
 
@@ -308,7 +350,7 @@ function showRecordingOverlay() {
 }
 
 function startRecording(message) {
-  if (!config.getApiKey()) {
+  if (!config.sttReady()) {
     if (config.keyMigrationState() === 'pending') {
       flashOverlay('error', '请先在钥匙串弹窗里点「始终允许」', 3500);
       return;
@@ -335,10 +377,18 @@ function startRecording(message) {
   overlayShownForSession = false;
   targetApp = { name: (message && message.app) || '', bundle: (message && message.bundle) || '' };
 
-  sessionStream = Boolean(cfg.streaming) && Date.now() >= streamBlockedUntil;
+  const engine = config.activeEngine();
+  // 豆包只有边说边识别这一种方式；OpenAI 可以在设置里关掉
+  sessionStream = engine === 'doubao' || (Boolean(cfg.streaming) && Date.now() >= streamBlockedUntil);
   streamWaiter = null;
-  overlaySend('rec:start', { id: sessionId, micLabel: cfg.micLabel || '', stream: sessionStream });
-  if (sessionStream) {
+  overlaySend('rec:start', {
+    id: sessionId,
+    micLabel: cfg.micLabel || '',
+    stream: sessionStream,
+    engine,
+    auth: engine === 'doubao' ? doubao.connection(cfg) : null,
+  });
+  if (sessionStream && engine === 'openai') {
     const id = sessionId;
     ensureStreamSecret().then((token) => {
       if (id !== sessionId) return;
@@ -373,12 +423,13 @@ function startRecording(message) {
   warmUpConnection();
 }
 
-// 提前把到 OpenAI 的连接建好。
+// 提前把到整理服务器的连接建好。
 // 结束录音时也要调一次：开着「边说边识别」时，说话期间这条连接一直闲着，会被断开，
 // 等到要发「整理」请求时再重新连就要多花 1 秒左右（实测整理从 1.2 秒变成 2.1–2.4 秒）。
 function warmUpConnection() {
   try {
-    session.defaultSession.preconnect({ url: new URL(config.load().apiBaseUrl).origin, numSockets: 1 });
+    const url = config.activePolishEngine() === 'doubao' ? ark.origin() : new URL(config.load().apiBaseUrl).origin;
+    session.defaultSession.preconnect({ url, numSockets: 1 });
   } catch (_) {}
 }
 
@@ -459,6 +510,7 @@ function ensureStreamSecret() {
 
 function keepStreamSecretFresh() {
   const cfg = config.load();
+  if (config.activeEngine() !== 'openai') return;
   if (!cfg.streaming || !config.getApiKey() || Date.now() < streamBlockedUntil) return;
   if (streamSecret && streamSecret.expiresAt - Date.now() > 15 * 60 * 1000) return;
   ensureStreamSecret();
@@ -565,13 +617,98 @@ async function insertText(text) {
   return ok;
 }
 
-// job: { audio: Buffer, mime, app: {name, bundle}, durationMs }
+// 请浮窗页面做一件事并等它回话（页面里才有音频解码和能走系统代理的 WebSocket）
+let overlayCallSeq = 0;
+function overlayCall(channel, replyChannel, params, timeoutMs) {
+  return new Promise((resolve) => {
+    const id = (overlayCallSeq += 1);
+    const finish = (result) => {
+      clearTimeout(timer);
+      ipcMain.removeListener(replyChannel, onReply);
+      resolve(result);
+    };
+    const timer = setTimeout(() => finish({ ok: false, reason: '等待结果超时' }), timeoutMs);
+    function onReply(event, payload) {
+      if (!overlayWin || overlayWin.isDestroyed() || event.sender !== overlayWin.webContents) return;
+      if (payload && payload.id === id) finish(payload.result);
+    }
+    ipcMain.on(replyChannel, onReply);
+    overlaySend(channel, { id, params });
+  });
+}
+
+function toArrayBuffer(buffer) {
+  return buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength);
+}
+
+// 把一段现成的录音交给指定引擎的流式接口识别
+// override / request 只有测速工具会用：临时换一套设置或识别参数，不影响用户保存的设置
+async function transcribeRecording(engine, audio, { pace = 0, override = {}, request = {} } = {}) {
+  const cfg = { ...config.load(), ...override };
+  let auth;
+  if (engine === 'doubao') {
+    auth = doubao.connection(cfg);
+    Object.assign(auth.request.request, request);
+  } else {
+    const token = await ensureStreamSecret();
+    if (!token) return { ok: false, reason: '没有拿到临时密钥' };
+    auth = { token, url: openai.realtimeUrl(cfg), sessionUpdate: openai.buildRealtimeSessionUpdate(cfg) };
+  }
+  const result = await overlayCall(
+    'stt:transcribe',
+    'stt:transcribeResult',
+    { engine, audio: toArrayBuffer(audio), auth, pace },
+    pace === 1 ? MAX_RECORD_MS + 60000 : 90000
+  );
+  if (engine === 'doubao' && result.ok) result.text = doubao.fixTerms(result.text, cfg.dictionary);
+  return result;
+}
+
+// 豆包连接测试：先真的识别一小段静音，不行再查原因
+async function testDoubao() {
+  const key = config.getDoubaoKey();
+  if (!key) return { ok: false, message: '还没有填写豆包 API Key' };
+  const started = Date.now();
+  const result = await transcribeRecording('doubao', openai.silentWav());
+  if (result.ok) return { ok: true, ms: Date.now() - started };
+  const error = await doubao.explain(result, key);
+  log('doubao test failed:', error.message);
+  return { ok: false, message: error.friendly };
+}
+
+// 整段录音重新识别一遍（没开边说边识别，或者边说边识别失败之后）。
+// 豆包刚失败过时先换 OpenAI 试，这样最快出结果；没有 OpenAI Key 才再试一次豆包。
+async function transcribeWhole(job, cfg, engine, liveFailed, signal, info) {
+  const apiKey = config.getApiKey();
+  const viaOpenai = async () => {
+    const text = await openai.transcribe(job.audio, job.mime, cfg, apiKey, { signal, info });
+    return { text, note: `file,v${info.variant}`, engine: 'openai' };
+  };
+  if (engine === 'openai') return viaOpenai();
+
+  const viaDoubao = async () => {
+    const cancelled = new Promise((resolve) => signal.addEventListener('abort', () => resolve(null), { once: true }));
+    const result = await Promise.race([transcribeRecording('doubao', job.audio), cancelled]);
+    if (signal.aborted) return { text: '', note: 'aborted', engine: 'doubao' };
+    if (!result.ok) throw await doubao.explain(result, config.getDoubaoKey());
+    return { text: String(result.text || '').trim(), note: 'doubao,retry', engine: 'doubao' };
+  };
+  if (!apiKey) return viaDoubao();
+  if (liveFailed) return viaOpenai();
+  try {
+    return await viaDoubao();
+  } catch (error) {
+    log('doubao retry failed:', error.message);
+    return viaOpenai();
+  }
+}
+
+// job: { audio: Buffer, mime, app: {name, bundle}, durationMs, engine }
 async function runPipeline(job) {
   state = 'processing';
   abortCtrl = new AbortController();
   const signal = abortCtrl.signal;
   const cfg = config.load();
-  const apiKey = config.getApiKey();
   helper.setEscCapture(true);
   showOverlay({ state: 'transcribing' });
 
@@ -581,6 +718,10 @@ async function runPipeline(job) {
     const polishInfo = {};
     let raw = null;
     let sttNote = '';
+    let liveFailed = false;
+    let doubaoProblem = null; // Promise：豆包没能识别的原因
+    const engine = job.engine || config.activeEngine();
+    let sttEngine = engine; // 最终是哪家识别出来的（豆包失败时会换成 OpenAI）
     if (job.stream) {
       // 边说边识别：文字大多已经在路上了，等它送到
       const live = await job.stream;
@@ -591,20 +732,37 @@ async function runPipeline(job) {
       }
       if (live && live.ok) {
         raw = String(live.text || '').trim();
-        sttNote = `stream,seg=${live.segments},wait=${live.ms}ms`;
-        noteStreamOutcome(true);
+        if (engine === 'doubao') raw = doubao.fixTerms(raw, cfg.dictionary);
+        sttNote = `${engine === 'doubao' ? 'doubao' : 'stream'},seg=${live.segments},wait=${live.ms}ms`;
+        if (engine === 'openai') noteStreamOutcome(true);
       } else {
         const reason = live ? live.reason : 'timeout';
-        sttNote = `streamFail=${reason}; `;
-        // 录音太短来不及建立连接不算故障
-        if (reason !== '录音太短' && reason !== '连接没来得及建立') noteStreamOutcome(false, reason);
+        sttNote = `${engine === 'doubao' ? 'doubaoFail' : 'streamFail'}=${reason}; `;
+        liveFailed = true;
+        if (engine === 'doubao') {
+          if (reason !== '录音太短') doubaoProblem = doubao.explain(live || { reason }, config.getDoubaoKey());
+        } else if (reason !== '录音太短' && reason !== '连接没来得及建立') {
+          // 录音太短来不及建立连接不算故障
+          noteStreamOutcome(false, reason);
+        }
       }
     }
     if (raw === null) {
       // 原来的方式：把整段录音上传后识别（也是边说边识别失败时的兜底）
-      raw = await openai.transcribe(job.audio, job.mime, cfg, apiKey, { signal, info: sttInfo });
-      sttNote += `file,v${sttInfo.variant}`;
+      const whole = await transcribeWhole(job, cfg, engine, liveFailed && Boolean(doubaoProblem), signal, sttInfo);
+      if (signal.aborted) {
+        endFlow(null);
+        return;
+      }
+      raw = whole.text;
+      sttEngine = whole.engine;
+      sttNote += whole.note;
+      if (whole.engine !== 'openai') doubaoProblem = null; // 重试成功了
     }
+    // 豆包需要用户去处理（Key 无效、没开通、没额度）时，输入完成后要说一声，免得一直不知道
+    const problem = doubaoProblem ? await doubaoProblem : null;
+    if (problem) log('doubao unavailable, used openai instead:', problem.message);
+    const doubaoNotice = problem && problem.setup ? `${problem.friendly}，这次改用了 OpenAI` : '';
     const t1 = Date.now();
     if (!raw) {
       log(`pipeline empty: audio=${Math.round((job.durationMs || 0) / 100) / 10}s stt=${t1 - t0}ms(${sttNote})`);
@@ -614,16 +772,20 @@ async function runPipeline(job) {
 
     let finalText = raw;
     let polishError = '';
-    const skipPolish = !cfg.polishEnabled || shouldSkipPolish(raw, cfg);
+    let polishNotice = '';
+    // 两家整理用的 Key 都没填时，直接输入识别结果
+    const skipPolish = !cfg.polishEnabled || !config.activePolishEngine() || shouldSkipPolish(raw, cfg, sttEngine);
     if (skipPolish) {
       finalText = quickTidy(raw, cfg);
     } else {
       showOverlay({ state: 'polishing' });
       try {
-        finalText = await openai.polish(raw, cfg, apiKey, { app: appNameForPrompt(job.app) }, { signal, info: polishInfo });
+        const polished = await polishText(raw, cfg, { app: appNameForPrompt(job.app) }, { signal, info: polishInfo });
+        finalText = polished.text;
+        if (polished.problem && polished.problem.setup) polishNotice = `${polished.problem.friendly}，这次改用 OpenAI 整理`;
       } catch (error) {
         if (openai.isAbort(error)) throw error;
-        polishError = openai.describeError(error);
+        polishError = friendlyError(error);
       }
     }
     const t2 = Date.now();
@@ -658,6 +820,7 @@ async function runPipeline(job) {
 
     if (!pasted) endFlow('notice', '已复制到剪贴板，按 ⌘V 粘贴', 3000);
     else if (polishError) endFlow('notice', `整理失败，已输入原文（${polishError}）`, 3500);
+    else if (doubaoNotice || polishNotice) endFlow('notice', doubaoNotice || polishNotice, 4000);
     else endFlow('done', '', 450);
   } catch (error) {
     if (openai.isAbort(error)) {
@@ -666,8 +829,9 @@ async function runPipeline(job) {
     }
     job.stream = null;
     lastFailed = job;
-    log('pipeline failed:', openai.describeError(error), '|', error && error.status, error && error.message);
-    endFlow('error', openai.describeError(error), 4000);
+    const friendly = friendlyError(error);
+    log('pipeline failed:', friendly, '|', error && error.status, error && error.message);
+    endFlow('error', friendly, 4000);
   }
 }
 
@@ -688,6 +852,7 @@ function registerRecordingIpc() {
       mime: payload.mime || 'audio/webm',
       app: targetApp,
       durationMs: payload.durationMs,
+      engine: config.activeEngine(),
       stream: streamWaiter && streamWaiter.id === sessionId ? streamWaiter.promise : null,
     });
   });
@@ -706,23 +871,8 @@ function registerRecordingIpc() {
 }
 
 // 测速工具用：让浮窗页面跑一次实时识别测试，返回服务器的全部回应
-let benchSeq = 0;
 function benchRealtime(params) {
-  return new Promise((resolve) => {
-    const id = (benchSeq += 1);
-    const timer = setTimeout(() => {
-      ipcMain.removeListener('bench:realtimeResult', onResult);
-      resolve({ error: 'timeout waiting for overlay' });
-    }, (params.waitMs || 15000) + 120000);
-    function onResult(_event, payload) {
-      if (!payload || payload.id !== id) return;
-      clearTimeout(timer);
-      ipcMain.removeListener('bench:realtimeResult', onResult);
-      resolve(payload.result);
-    }
-    ipcMain.on('bench:realtimeResult', onResult);
-    overlaySend('bench:realtime', { id, params });
-  });
+  return overlayCall('bench:realtime', 'bench:realtimeResult', params, (params.waitMs || 15000) + 120000);
 }
 
 // ---------------------------------------------------------------- 小助手（快捷键 + 粘贴）
@@ -870,19 +1020,46 @@ function registerSettingsIpc() {
     return result;
   });
 
+  ipcMain.handle('config:setDoubaoKey', (_event, key) => {
+    let result;
+    try {
+      result = config.setDoubaoKey(key);
+    } catch (error) {
+      log('setDoubaoKey failed:', error);
+      result = { ...config.getPublic(), saveError: String((error && error.message) || error) };
+    }
+    rebuildTray();
+    return result;
+  });
+
+  ipcMain.handle('config:setArkKey', (_event, key) => {
+    let result;
+    try {
+      result = config.setArkKey(key);
+    } catch (error) {
+      log('setArkKey failed:', error);
+      result = { ...config.getPublic(), saveError: String((error && error.message) || error) };
+    }
+    return result;
+  });
+
+  ipcMain.handle('ark:test', () => testArk());
+  ipcMain.handle('ark:openConsole', () => shell.openExternal(ark.CONSOLE_URL));
+  ipcMain.handle('doubao:test', () => testDoubao());
+  ipcMain.handle('doubao:openConsole', () => shell.openExternal(doubao.CONSOLE_URL));
+
   ipcMain.handle('api:test', () => openai.testConnection(config.load(), config.getApiKey()));
 
   ipcMain.handle('api:polishPreview', async (_event, text) => {
     const raw = String(text || '').trim();
     if (!raw) return { ok: false, message: '请先输入一段文字' };
-    const apiKey = config.getApiKey();
-    if (!apiKey) return { ok: false, message: '还没有填写 API Key' };
+    if (!config.activePolishEngine()) return { ok: false, message: '还没有填写 API Key' };
     try {
       const started = Date.now();
-      const output = await openai.polish(raw, config.load(), apiKey, {});
+      const { text: output } = await polishText(raw, config.load(), {});
       return { ok: true, output, ms: Date.now() - started };
     } catch (error) {
-      return { ok: false, message: openai.describeError(error) };
+      return { ok: false, message: friendlyError(error) };
     }
   });
 
@@ -918,10 +1095,10 @@ function registerSettingsIpc() {
 // ---------------------------------------------------------------- 菜单栏图标
 
 function statusLine() {
-  if (!config.getApiKey() && config.keyMigrationState() === 'pending') {
+  if (!config.sttReady() && config.keyMigrationState() === 'pending') {
     return '⚠️ 请在钥匙串弹窗里输入密码并点「始终允许」（只需这一次）';
   }
-  if (!config.getApiKey()) return '⚠️ 还没有填写 API Key';
+  if (!config.sttReady()) return '⚠️ 还没有填写 API Key';
   if (micStatus() !== 'granted') return '⚠️ 还没有麦克风权限';
   if (!helper || helper.status === 'untrusted') return '⚠️ 还没有「辅助功能」权限';
   if (helper.status === 'missing') return '⚠️ 缺少小助手程序，请重新安装';
@@ -1012,7 +1189,7 @@ function buildAppMenu() {
 // ---------------------------------------------------------------- 启动
 
 function needsSetup() {
-  if (!config.getApiKey()) return true;
+  if (!config.sttReady()) return true;
   if (micStatus() !== 'granted') return true;
   if (!systemPreferences.isTrustedAccessibilityClient(false)) return true;
   return false;
@@ -1025,7 +1202,7 @@ if (!app.requestSingleInstanceLock()) {
     // 开发诊断：`说写 --bench=<目录>` 让正在运行的应用按目录里的 plan.json 测一遍接口速度
     const bench = (argv || []).find((arg) => typeof arg === 'string' && arg.startsWith('--bench='));
     if (bench) {
-      require('./bench')({ dir: bench.slice('--bench='.length), config, openai, log, runRealtime: benchRealtime }).catch((error) =>
+      require('./bench')({ dir: bench.slice('--bench='.length), config, openai, ark, log, runRealtime: benchRealtime, transcribeRecording }).catch((error) =>
         log('bench failed', error)
       );
       return;
@@ -1052,6 +1229,15 @@ if (!app.requestSingleInstanceLock()) {
       callback(permission === 'media');
     });
     session.defaultSession.setPermissionCheckHandler((_wc, permission) => permission === 'media');
+
+    // 连接豆包时附上 Key（网页自己加不了请求头，也不该拿到 Key）
+    const installDoubaoAuth = () =>
+      doubao.installAuth(
+        session.defaultSession,
+        () => config.getDoubaoKey(),
+        (id) => Boolean(overlayWin) && !overlayWin.isDestroyed() && id === overlayWin.webContents.id
+      );
+    installDoubaoAuth();
 
     buildAppMenu();
     registerRecordingIpc();
@@ -1094,7 +1280,21 @@ if (!app.requestSingleInstanceLock()) {
         helper.setKey(key);
         helper.setSwallow(key === 'fn');
       };
-      require('./deve2e')({ dir: E2E_DIR, app, config, openSettings, getSettingsWin: () => settingsWin, setTrigger }).catch((error) => {
+      const useFakeDoubao = (url) => {
+        doubao.useEndpointForTest(url);
+        installDoubaoAuth();
+      };
+      require('./deve2e')({
+        dir: E2E_DIR,
+        app,
+        config,
+        openSettings,
+        getSettingsWin: () => settingsWin,
+        setTrigger,
+        useFakeDoubao,
+        useFakeArk: ark.useBaseUrlForTest,
+        testDoubao,
+      }).catch((error) => {
         log('e2e failed', error);
         app.quit();
       });

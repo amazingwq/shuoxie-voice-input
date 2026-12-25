@@ -48,6 +48,9 @@ function withoutSpacing(text) {
     .replace(/([A-Za-z0-9%]) (?=[\u4e00-\u9fff])/g, '$1');
 }
 
+const KEEP_WORDING =
+  '- 尽量少改字：除了上面说到的情况，用户怎么说就怎么写。不要换同义词，不要改称呼、单位和量词的说法（“一百块”不要写成“100 元”），不要合并、拆分或重写句子，不要把口语改成书面语。整理完应该让用户觉得“这就是我刚才说的话”。';
+
 function buildPolishInstructions(cfg, ctx = {}) {
   const level = ['light', 'standard', 'deep'].includes(cfg.polishLevel) ? cfg.polishLevel : 'standard';
   const spacing = cfg.cjkSpacing !== false;
@@ -71,14 +74,15 @@ function buildPolishInstructions(cfg, ctx = {}) {
 
   const rules = [
     '- 去掉无意义的口头禅和语气词：嗯、啊、呃、额、哦、那个、这个、就是、就是说、然后（只是口头禅时）、对吧、你知道吧，以及英文的 um、uh、you know、like 等。有实际含义的词不要删。',
-    '- 去掉口吃、卡顿、重说造成的重复，例如“我我我觉得”改为“我觉得”。',
+    '- 去掉口吃、卡顿、重说造成的重复，例如“我我我觉得”改为“我觉得”；一个词说错半截又重说的，只留重说后的，例如“我想提高，提交一个需求”改为“我想提交一个需求”。',
     '- 处理改口：说话人中途纠正自己时（常见信号有“不对”“不是”“我是说”“应该是”“改成”“算了”“说错了”），只保留纠正后的最终说法，被否定的内容和纠正用语本身都去掉。注意区分“说错了重说”和“内容本身”：像“第三个先不做了”“这个取消”是在表达决定，属于内容，要保留。',
     '- 不要改动原话里的数量（例如说了“三个点”就保留“三个点”），也不要因为整理而丢掉任何一项内容。',
-    '- 纠正明显的语音识别错误：同音字、近音词、被音译或拆散的英文术语，结合上下文和个人词典改回正确写法。只有在上下文能确定原词是什么时才改；看不懂的词、可能是人名或产品名的词一律保持原样，绝不能换成另一个意思不同的词（例如不能把看不懂的“说斜”改成“斜杠”）。',
+    '- 纠正语音识别错误，这是最重要的一步：通读全文，找出放在这句话里说不通的词，想一想哪个读音相近的词放进去才通顺，改回正确写法。常见的有同音字、近音词、被音译成汉字的英文、被拆散的英文缩写。只有在上下文能确定原词是什么时才改；看不懂的词、可能是人名或产品名的词一律保持原样，绝不能换成另一个意思不同的词（例如不能把看不懂的“说斜”改成“斜杠”）。',
     '- 加上准确的标点并按语义断句。中文使用全角标点。',
   ];
 
   if (level === 'light') {
+    rules.push(KEEP_WORDING);
     rules.push('- 整理力度为“轻度”：除了以上几条，保持用户原来的用词和语序，不要分段，也不要整理成列表。');
   } else {
     rules.push(
@@ -88,6 +92,7 @@ function buildPolishInstructions(cfg, ctx = {}) {
       fix('- 数字、日期、时间、金额、百分比、单位按书面习惯书写，例如“百分之二十”写成“20%”，“三点五个 BTC”写成“3.5 个 BTC”，“二零二六年”写成“2026 年”。成语、固定说法里的数字保持汉字。')
     );
   }
+  if (level === 'standard') rules.push(KEEP_WORDING);
   if (level === 'deep') {
     rules.push('- 整理力度为“深度”：可以适度调整语序、合并零碎的短句、把过于口语的说法换成通顺的书面表达，让文字读起来干净利落，但不能改变意思，也不能增删信息。');
   }
@@ -131,19 +136,6 @@ function buildPolishInstructions(cfg, ctx = {}) {
     sections.push(['## 用户背景（仅用于理解术语，不要写进输出）', background.slice(0, 600)].join('\n'));
   }
 
-  const appName = String(ctx.app || '').trim();
-  if (cfg.appAware !== false && appName) {
-    sections.push(
-      [
-        '## 当前应用',
-        `用户正在「${appName.slice(0, 60)}」里输入。据此微调语气和格式：`,
-        '- 聊天类应用（微信、飞书、Slack、Telegram、Discord 等）：保持自然口语、简短；单句消息的句末可以不加句号；除非明显在列举，否则不要用列表。',
-        '- 邮件、文档、笔记类应用：使用完整、规范的书面表达。',
-        '- 代码编辑器、终端、AI 对话框：术语和代码名保持原样，表达清晰直接。',
-      ].join('\n')
-    );
-  }
-
   const custom = String(cfg.customInstructions || '').trim();
   if (custom) {
     sections.push(['## 用户的额外要求（与上面的规则冲突时，以这里为准；但“铁律”始终有效）', custom.slice(0, 1500)].join('\n'));
@@ -175,6 +167,20 @@ function buildPolishInstructions(cfg, ctx = {}) {
     ].join('\n\n')
   );
 
+  // 放在最后：前面的内容每次都一样，服务器可以缓存，回得更快
+  const appName = String(ctx.app || '').trim();
+  if (cfg.appAware !== false && appName) {
+    sections.push(
+      [
+        '## 当前应用',
+        `用户正在「${appName.slice(0, 60)}」里输入。据此微调语气和格式：`,
+        '- 聊天类应用（微信、飞书、Slack、Telegram、Discord 等）：保持自然口语、简短；单句消息的句末可以不加句号；除非明显在列举，否则不要用列表。',
+        '- 邮件、文档、笔记类应用：使用完整、规范的书面表达。',
+        '- 代码编辑器、终端、AI 对话框：术语和代码名保持原样，表达清晰直接。',
+      ].join('\n')
+    );
+  }
+
   return sections.join('\n\n');
 }
 
@@ -192,14 +198,18 @@ function knownCorrections(cfg) {
 // 明显需要整理的信号：残留的口头禅、改口、列举、口吃
 const NEEDS_POLISH = /嗯|呃|额|不对|说错|我是说|改成|第[一二三四五六七八九十]|首先|其次|(那个|就是|就是说|然后)[，,]|\bum+\b|\buh+\b|([\u4e00-\u9fff])\2\2/i;
 const SKIP_POLISH_MAX_CHARS = 40;
+// 豆包识别时已经去掉口头禅、加好标点了，长一些的干净句子也可以直接用
+const SKIP_POLISH_MAX_CHARS_DOUBAO = 80;
 
 // 一两句干净的话，语音识别的结果已经可以直接用，不必再发一次请求让大模型整理（能省掉一半左右的等待时间）
-function shouldSkipPolish(raw, cfg) {
+function shouldSkipPolish(raw, cfg, engine = 'openai') {
   if (cfg.skipShortPolish === false) return false;
   // 用户写了额外要求时，每句话都要过一遍整理，保证要求被执行
   if (String(cfg.customInstructions || '').trim()) return false;
   const text = String(raw).trim();
-  if (text.length > SKIP_POLISH_MAX_CHARS) return false;
+  // 「深度」整理本来就是要改写句子，长句不能跳过
+  const cleaned = engine === 'doubao' && cfg.polishLevel !== 'deep';
+  if (text.length > (cleaned ? SKIP_POLISH_MAX_CHARS_DOUBAO : SKIP_POLISH_MAX_CHARS)) return false;
   // 有换行说明内容本身有结构，交给整理环节处理
   if (/\n/.test(text)) return false;
   // 出现了以前听错过的写法：必须经过整理，才能按学到的纠正改回来

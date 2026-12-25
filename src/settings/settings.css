@@ -551,6 +551,27 @@ textarea:focus {
   color: var(--warn);
 }
 
+[hidden] {
+  display: none !important;
+}
+
+/* 看起来像链接的按钮 */
+
+.link {
+  margin-top: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.link:hover {
+  text-decoration: underline;
+}
+
 /* 测试结果 */
 
 .test-result {

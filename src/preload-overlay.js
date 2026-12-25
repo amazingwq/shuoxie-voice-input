@@ -11,6 +11,9 @@ contextBridge.exposeInMainWorld('shuoxie', {
   // 边说边识别
   onStreamAuth: (cb) => ipcRenderer.on('rec:streamAuth', (_e, payload) => cb(payload)),
   streamResult: (payload) => ipcRenderer.send('rec:streamResult', payload),
+  // 把一段现成的录音识别一遍
+  onTranscribe: (cb) => ipcRenderer.on('stt:transcribe', (_e, payload) => cb(payload)),
+  transcribeResult: (payload) => ipcRenderer.send('stt:transcribeResult', payload),
   // 测速工具用
   onBenchRealtime: (cb) => ipcRenderer.on('bench:realtime', (_e, payload) => cb(payload)),
   benchRealtimeResult: (payload) => ipcRenderer.send('bench:realtimeResult', payload),

@@ -9,12 +9,16 @@ const path = require('path');
 const keystore = require('./keystore');
 
 const DEFAULTS = {
+  sttEngine: 'openai', // 用哪家做语音识别：openai | doubao（火山引擎）
   apiBaseUrl: 'https://api.openai.com/v1',
   sttModel: 'gpt-transcribe',
   languageMode: 'zh-en', // zh-en | zh | en | auto
   streaming: true, // 边说边识别：说话的同时就把声音发给服务器
   polishEnabled: true,
+  polishEngine: 'openai', // 用哪家的大模型整理文字：openai | doubao（火山方舟）
   polishModel: 'gpt-6-luna',
+  // 2026-12 实测：turbo 错字全部改对，约 0.7–0.9 秒；mini 约 0.7 秒但会把词改错；lite 约 1.6 秒，偶尔漏改
+  doubaoPolishModel: 'doubao-seed-2-2-turbo-261215',
   polishLevel: 'standard', // light | standard | deep
   cjkSpacing: true,
   appAware: true,
@@ -36,6 +40,8 @@ const DEFAULTS = {
 };
 
 const CHOICES = {
+  sttEngine: ['openai', 'doubao'],
+  polishEngine: ['openai', 'doubao'],
   languageMode: ['zh-en', 'zh', 'en', 'auto'],
   polishLevel: ['light', 'standard', 'deep'],
   triggerKey: ['rightOption', 'rightCommand', 'rightControl', 'fn'],
@@ -44,6 +50,8 @@ const CHOICES = {
 
 let cache = null;
 let apiKeyCache = null;
+let doubaoKeyCache = null;
+let arkKeyCache = null;
 let plainKeyStorage = false;
 // 旧版本把 Key 用另一种方式加密存在设置文件里，需要搬到新位置。none | pending | failed
 let migrationState = 'none';
@@ -137,6 +145,7 @@ function set(patch) {
   if (!String(cache.apiBaseUrl || '').trim()) cache.apiBaseUrl = DEFAULTS.apiBaseUrl;
   if (!String(cache.sttModel || '').trim()) cache.sttModel = DEFAULTS.sttModel;
   if (!String(cache.polishModel || '').trim()) cache.polishModel = DEFAULTS.polishModel;
+  if (!String(cache.doubaoPolishModel || '').trim()) cache.doubaoPolishModel = DEFAULTS.doubaoPolishModel;
   save();
   return getPublic();
 }
@@ -167,6 +176,68 @@ function setApiKey(value) {
   apiKeyCache = key;
   save();
   return getPublic();
+}
+
+// 豆包（火山引擎）的 API Key，和 OpenAI 的分开保存
+function getDoubaoKey() {
+  if (doubaoKeyCache !== null) return doubaoKeyCache;
+  load();
+  doubaoKeyCache = plainKeyStorage ? String(cache.doubaoKeyPlain || '') : keystore.read('doubao');
+  return doubaoKeyCache;
+}
+
+function setDoubaoKey(value) {
+  load();
+  const key = String(value || '').trim();
+  if (plainKeyStorage) {
+    cache.doubaoKeyPlain = key;
+    save();
+  } else if (key) {
+    if (!keystore.write(key, 'doubao')) throw new Error('无法把 Key 保存到系统钥匙串');
+  } else {
+    keystore.remove('doubao');
+  }
+  doubaoKeyCache = key;
+  return getPublic();
+}
+
+// 火山方舟（豆包大模型）的 API Key，整理文字用。和豆包语音识别的 Key 是两个服务，分开保存
+function getArkKey() {
+  if (arkKeyCache !== null) return arkKeyCache;
+  load();
+  arkKeyCache = plainKeyStorage ? String(cache.arkKeyPlain || '') : keystore.read('ark');
+  return arkKeyCache;
+}
+
+function setArkKey(value) {
+  load();
+  const key = String(value || '').trim();
+  if (plainKeyStorage) {
+    cache.arkKeyPlain = key;
+    save();
+  } else if (key) {
+    if (!keystore.write(key, 'ark')) throw new Error('无法把 Key 保存到系统钥匙串');
+  } else {
+    keystore.remove('ark');
+  }
+  arkKeyCache = key;
+  return getPublic();
+}
+
+// 实际用哪家整理文字。选了豆包但还没填 Key 时先用 OpenAI；都没有就返回空，表示不整理
+function activePolishEngine() {
+  if (load().polishEngine === 'doubao' && getArkKey()) return 'doubao';
+  return getApiKey() ? 'openai' : '';
+}
+
+// 实际会用哪个引擎：选了豆包但还没填 Key 时，先继续用 OpenAI
+function activeEngine() {
+  return load().sttEngine === 'doubao' && getDoubaoKey() ? 'doubao' : 'openai';
+}
+
+// 语音识别能不能用（有没有对应的 Key）
+function sttReady() {
+  return activeEngine() === 'doubao' || Boolean(getApiKey());
 }
 
 // 旧版本（0.2 及以前）的 Key 是否还没搬到新位置
@@ -202,9 +273,22 @@ function mask(key) {
 
 // 给设置界面用的版本：不包含 API Key 本身
 function getPublic() {
-  const { apiKeyEnc, apiKeyPlain, modelHints, ...rest } = load();
+  const { apiKeyEnc, apiKeyPlain, doubaoKeyPlain, arkKeyPlain, modelHints, ...rest } = load();
   const key = getApiKey();
-  return { ...rest, hasApiKey: Boolean(key), apiKeyHint: key ? mask(key) : '', keyMigration: migrationState };
+  const doubaoKey = getDoubaoKey();
+  const arkKey = getArkKey();
+  return {
+    ...rest,
+    hasApiKey: Boolean(key),
+    apiKeyHint: key ? mask(key) : '',
+    hasDoubaoKey: Boolean(doubaoKey),
+    doubaoKeyHint: doubaoKey ? mask(doubaoKey) : '',
+    hasArkKey: Boolean(arkKey),
+    arkKeyHint: arkKey ? mask(arkKey) : '',
+    activeEngine: activeEngine(),
+    activePolishEngine: activePolishEngine(),
+    keyMigration: migrationState,
+  };
 }
 
 module.exports = {
@@ -213,6 +297,13 @@ module.exports = {
   set,
   getApiKey,
   setApiKey,
+  getDoubaoKey,
+  setDoubaoKey,
+  getArkKey,
+  setArkKey,
+  activeEngine,
+  activePolishEngine,
+  sttReady,
   getPublic,
   usePlainKeyStorage,
   needsKeyMigration,
